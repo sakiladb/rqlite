@@ -83,18 +83,48 @@ family convention (every variant declares a `HEALTHCHECK` using its engine's nat
 ## How releases work
 
 *(Shared across the family — see `sakiladb/postgres` `CLAUDE.md` for the full description.)* Releases
-are **tag-driven**: `.github/workflows/docker-publish.yml` builds on every push / PR / tag but only
-**pushes on a `v*.*.*` tag**. The Docker tag is the major (`type=semver,pattern={{major}}` → `10`),
-built multi-arch (`linux/amd64,linux/arm64`), pushed to **both Docker Hub and GHCR**
-(`ghcr.io/sakiladb/rqlite`), and cosign-signed. rqlite currently has a **single major (`10`)**, so
-`latest` (emitted by `docker/metadata-action`'s default `latest=auto`) always tracks it — no
-`LATEST_MAJOR` gating is needed here yet (unlike `postgres`/`mysql`, which gate `latest` on a
-`LATEST_MAJOR` env var because they publish several majors).
+are **tag-driven**: `.github/workflows/docker-publish.yml` builds on every push / PR / tag but
+publishes only on a release. There is **one release predicate, `IS_RELEASE`**: true only for a
+*push* of a `v*.*.*` tag (`github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')`).
+Every publishing step (registry login, image push, `latest`, cosign, attestations, README sync) is
+gated on it. Branch pushes, PRs, and manual `workflow_dispatch` runs are build-only smoke tests,
+**including a manual run against a tag ref**. The Docker tag is the major
+(`type=semver,pattern={{major}}` → `10`), built multi-arch (`linux/amd64,linux/arm64`), pushed to
+**both Docker Hub and GHCR** (`ghcr.io/sakiladb/rqlite`), and cosign-signed.
+
+### The `latest` tag
+
+`latest` must always point at the **newest** major version. The workflow never auto-assigns it
+(`flavor: latest=false`); it emits `latest` **only when a release's major equals the `LATEST_MAJOR`
+env var as currently set on the default branch**. The **"Determine release version" step** takes the
+major from the tag (`v10.0.14` → `10`), fetches `LATEST_MAJOR` from `master` at run time
+(`gh api …/contents/.github/workflows/docker-publish.yml?ref=<default branch>`), sets an `is_latest`
+output that the metadata step keys on, and fails the release if the value can't be read.
+
+rqlite currently has a **single major (`10`)**, so `LATEST_MAJOR` is `10` and every release gets
+`latest`; the gate matters once a second major is published. Unlike `postgres`/`mysql`, the workflow
+has no version input and `LATEST_MAJOR` does **not** select what gets built: that is
+`ARG RQLITE_VERSION` in the `Dockerfile`. `LATEST_MAJOR` only decides `latest`.
+
+It deliberately does not trust the tagged commit's own copy of `LATEST_MAJOR`, which goes stale as
+soon as a newer major is released. So for any release whose tagged commit includes this workflow,
+**tag-push order and re-runs don't matter**: `latest` follows `master`, and republishing an older
+major can't steal it. Corollary: when releasing a new newest major, the `LATEST_MAJOR` bump must be
+**on `master` before** the new tag is pushed, or that release won't get `latest`.
+
+The protection lives in the workflow file, and a tag push or re-run always executes the workflow
+*as of the tagged commit*. So **release tags must point at a commit that includes this workflow**
+(normally `master` HEAD). A tag on an older commit runs that commit's old workflow (which
+auto-assigns `latest` to every release, and lets a manual run against a tag publish) and is not
+protected. To republish an old version, tag from `master`, never from the old release's commit.
+The same goes for re-running a release run from before this change.
+
+### Tagging
 
 The git tag is `v{RQLITE_MAJOR}.{MINOR}.{PATCH}` — the major tracks rqlite's upstream major
 (`ARG RQLITE_VERSION` in the `Dockerfile`, currently `10.2.0`); the minor/patch track sakiladb's own
 revisions (in practice only the patch moves). To republish, bump to the next unused patch
-(`git tag -l 'v10.*'` first) and push the tag:
+(`git tag -l 'v10.*'` first) and push the tag from `master` HEAD:
 
 ```bash
 git tag v10.0.7 && git push origin v10.0.7   # builds & publishes `10` + `latest`
