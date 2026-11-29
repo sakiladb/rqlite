@@ -182,7 +182,7 @@ Each rqlite major version is published as its own image tag. `latest` tracks the
 
 | rqlite | sakiladb Release | Architecture     | Docker Hub                       | GitHub Container Registry                |
 |--------|------------------|------------------|----------------------------------|------------------------------------------|
-| 10     | `v10.0.13`       | `amd64`, `arm64` | [`sakiladb/rqlite:10`](https://hub.docker.com/r/sakiladb/rqlite), [`:latest`](https://hub.docker.com/r/sakiladb/rqlite) | [`ghcr.io/sakiladb/rqlite:10`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), [`:latest`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite) |
+| 10     | `v10.0.14`       | `amd64`, `arm64` | [`sakiladb/rqlite:10`](https://hub.docker.com/r/sakiladb/rqlite), [`:latest`](https://hub.docker.com/r/sakiladb/rqlite) | [`ghcr.io/sakiladb/rqlite:10`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), [`:latest`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite) |
 
 The image tag tracks the **rqlite major version**. **sakiladb Release** is the git tag the current
 image was built from (see [releases](https://github.com/sakiladb/rqlite/releases)); the version is
@@ -264,6 +264,15 @@ major version; the version is derived from the tag, so there are no per-version 
 [CLAUDE.md](./CLAUDE.md) for the full, repeatable procedure.
 
 ## Changelog
+
+### 2026-11-28
+
+- **Build-time contract check** (`v10.0.14`): the image build now fails unless the baked database has
+  exactly 16 tables and 7 views (alongside the existing row-count checks), so an image missing a
+  table or view cannot be published. The dataset and schema are unchanged.
+- **Release hardening**: only a pushed release tag publishes (a manual workflow run never does), and
+  `latest` is decided from the default branch, so republishing an older version cannot move it.
+  README changes now sync to Docker Hub without waiting for a release.
 
 ### 2026-06-30
 
