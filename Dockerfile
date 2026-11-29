@@ -40,8 +40,9 @@ COPY tools/bake.sh /staging/bake.sh
 # inherited from the base image is left unused (harmless).
 #
 # bake.sh seeds the data, then restarts a fresh node from the
-# persisted dir and re-verifies — so an empty/incomplete bake
-# (gh#8) fails the build instead of being published. `set -eu`
+# persisted dir and re-verifies (exactly 16 tables + 7 views, and
+# row counts) — so an empty/incomplete bake (gh#8) fails the
+# build instead of being published. `set -eu`
 # inside makes every step fatal.
 RUN sh /staging/bake.sh
 
@@ -53,6 +54,11 @@ FROM rqlite/rqlite:${RQLITE_VERSION}
 # image's docker-entrypoint.sh) at the baked location.
 COPY --chown=rqlite:rqlite --from=builder /staging/sakila-data /var/lib/sakiladb/data
 COPY --chown=rqlite:rqlite --from=builder /staging/auth.json /rqlite/auth.json
+
+# Last line of defence, run once per target platform: the builder verified the
+# data, this checks the COPY actually landed it in THIS image (gh#8 shipped an
+# empty dir). A file test only — rqlited itself can't be trusted under QEMU.
+RUN [ -s /var/lib/sakiladb/data/db.sqlite ] || { echo "ERROR: baked data dir has no Sakila database" >&2; exit 1; }
 
 ENV DATA_DIR=/var/lib/sakiladb/data
 
