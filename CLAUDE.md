@@ -92,6 +92,11 @@ gated on it. Branch pushes, PRs, and manual `workflow_dispatch` runs are build-o
 (`type=semver,pattern={{major}}` → `10`), built multi-arch (`linux/amd64,linux/arm64`), pushed to
 **both Docker Hub and GHCR** (`ghcr.io/sakiladb/rqlite`), and cosign-signed.
 
+The README is the one thing published outside a release:
+`.github/workflows/dockerhub-description.yml` syncs `README.md` to the Docker Hub description
+whenever it changes on `master` (or on a manual run from `master`), so a README fix doesn't wait for
+the next release. It publishes only the description, never an image.
+
 ### The `latest` tag
 
 `latest` must always point at the **newest** major version. The workflow never auto-assigns it
