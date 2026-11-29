@@ -46,22 +46,35 @@ wait_ready() {
     return 1
 }
 
-# Strong-consistency read so the count reflects committed raft state, not a
-# stale local copy.
-assert_count() {
-    table=$1
-    want=$2
-    got=$(curl -sf "http://localhost:4001/db/query?level=strong&q=SELECT+count(*)+FROM+$table" || true)
-    if ! echo "$got" | grep -q "\"values\":\[\[$want\]\]"; then
-        echo "ERROR: expected $want rows in $table, got: $got" >&2
+# Run one SQL query and fail unless it returns exactly the expected row.
+# Strong-consistency read so the result reflects committed raft state, not a
+# stale local copy. A failed request leaves $got empty, which fails the match.
+assert_query() {
+    label=$1
+    sql=$2
+    want=$3
+    got=$(curl -sf -G "http://localhost:4001/db/query?level=strong" --data-urlencode "q=$sql" || true)
+    if ! echo "$got" | grep -qF "\"values\":[[$want]]"; then
+        echo "ERROR: $label: expected $want, got: ${got:-<no response>}" >&2
         return 1
     fi
-    echo "  $table = $want OK"
+    echo "  $label = $want OK"
 }
 
+assert_count() {
+    assert_query "$1 rows" "SELECT count(*) FROM $1" "$2"
+}
+
+# The family contract: exactly 16 tables + 7 views, with data in them. SQLite
+# has no schemas, so the namespace is the whole database; sqlite_% names are
+# SQLite's own bookkeeping (e.g. sqlite_sequence), not Sakila objects.
 verify_all() {
+    assert_query "sakila tables,views" \
+        "SELECT (SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'), (SELECT count(*) FROM sqlite_master WHERE type = 'view')" \
+        16,7
     assert_count actor 200
     assert_count film 1000
+    assert_count film_text 1000
     assert_count rental 16044
 }
 
@@ -106,8 +119,8 @@ stop_node
 
 # ---- Phase 2: gate — verify the PERSISTED artifact, fresh process ----
 # Restart a brand-new rqlited from the baked dir (exactly what the shipped
-# image does) and re-assert the row counts. Serving the correct counts from a
-# cold start IS the proof that the bake persisted: an empty or incomplete dir
+# image does) and re-assert the object + row counts. Serving the correct counts
+# from a cold start IS the proof that the bake persisted: an empty or incomplete dir
 # (gh#8) bootstraps a fresh node, verify_all then fails on the missing tables,
 # and the build aborts. We deliberately gate on this observable behaviour
 # rather than grepping rqlited's startup log for "preexisting node state" —

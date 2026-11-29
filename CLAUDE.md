@@ -63,12 +63,16 @@ there is no seed cost at container start.
    shipped an empty image as gh#8). It boots a fresh node, seeds `sakila.db` via the `/boot`
    endpoint, verifies the **running** node, then — the crucial gate — restarts a **brand-new**
    `rqlited` from the persisted dir and re-verifies, so an empty/incomplete bake fails the build
-   instead of being published. This logic lives in `tools/bake.sh` (`set -eu`; a script, not an
+   instead of being published. Both verifications assert the family contract — **exactly 16 tables
+   + 7 views** (from `sqlite_master`, ignoring SQLite's own `sqlite_%` tables), `actor` = 200,
+   `film` = 1000, `film_text` = 1000, `rental` = 16044 — and any mismatch fails the build. This logic lives in `tools/bake.sh` (`set -eu`; a script, not an
    inline `RUN` chain, because the old `&& … || true` chain swallowed verify failures).
 2. **final stage** — copies the baked `/staging/sakila-data` into `/var/lib/sakiladb/data` and
    points `DATA_DIR` there. The data dir is deliberately **outside the inherited `VOLUME /rqlite/file`**:
    BuildKit discards `COPY`/`RUN` writes under a `VOLUME` path (the source of gh#8's empty image), so
-   the image bypasses the inherited volume entirely.
+   the image bypasses the inherited volume entirely. A final `RUN` then fails the build if
+   `db.sqlite` is missing or empty in the target image — a file test only, so it is safe to run for
+   every platform, including the emulated one.
 
 The baked data dir is architecture-independent (SQLite db + little-endian/4K-page BoltDB raft files),
 so it is baked once on the native builder and `COPY`ed into both `linux/amd64` and `linux/arm64`.
