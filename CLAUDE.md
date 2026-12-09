@@ -131,7 +131,7 @@ The same goes for re-running a release run from before this change.
 ### Tagging
 
 The git tag is `v{RQLITE_MAJOR}.{MINOR}.{PATCH}` — the major tracks rqlite's upstream major
-(`ARG RQLITE_VERSION` in the `Dockerfile`, currently `10.2.0`); the minor/patch track sakiladb's own
+(`ARG RQLITE_VERSION` in the `Dockerfile`, currently `10.9.0`); the minor/patch track sakiladb's own
 revisions (in practice only the patch moves). To republish, bump to the next unused patch
 (`git tag -l 'v10.*'` first) and push the tag from `master` HEAD:
 
