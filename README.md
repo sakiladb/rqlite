@@ -187,7 +187,7 @@ Each rqlite major version is published as its own image tag. `latest` tracks the
 The image tag tracks the **rqlite major version**. **sakiladb Release** is the git tag the current
 image was built from (see [releases](https://github.com/sakiladb/rqlite/releases)); the version is
 `v{MAJOR}.{MINOR}.{PATCH}` with the **major** tracking rqlite (`ARG RQLITE_VERSION`, currently
-`10.2.0`) and the **minor**/**patch** tracking sakiladb's own revisions (so successive `v10.x.y`
+`10.9.0`) and the **minor**/**patch** tracking sakiladb's own revisions (so successive `v10.x.y`
 releases all surface as `:10`). Every version is published to both
 [Docker Hub](https://hub.docker.com/r/sakiladb/rqlite) and
 [GitHub Container Registry](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), built for
