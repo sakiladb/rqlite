@@ -182,7 +182,7 @@ Each rqlite major version is published as its own image tag. `latest` tracks the
 
 | rqlite | sakiladb Release | Architecture     | Docker Hub                       | GitHub Container Registry                |
 |--------|------------------|------------------|----------------------------------|------------------------------------------|
-| 10     | `v10.0.14`       | `amd64`, `arm64` | [`sakiladb/rqlite:10`](https://hub.docker.com/r/sakiladb/rqlite), [`:latest`](https://hub.docker.com/r/sakiladb/rqlite) | [`ghcr.io/sakiladb/rqlite:10`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), [`:latest`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite) |
+| 10     | `v10.9.0`        | `amd64`, `arm64` | [`sakiladb/rqlite:10`](https://hub.docker.com/r/sakiladb/rqlite), [`:latest`](https://hub.docker.com/r/sakiladb/rqlite) | [`ghcr.io/sakiladb/rqlite:10`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), [`:latest`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite) |
 
 The image tag tracks the **rqlite major version**. **sakiladb Release** is the git tag the current
 image was built from (see [releases](https://github.com/sakiladb/rqlite/releases)); the version is
