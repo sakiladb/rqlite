@@ -96,6 +96,13 @@ gated on it. Branch pushes, PRs, and manual `workflow_dispatch` runs are build-o
 (`type=semver,pattern={{major}}` → `10`), built multi-arch (`linux/amd64,linux/arm64`), pushed to
 **both Docker Hub and GHCR** (`ghcr.io/sakiladb/rqlite`), and cosign-signed.
 
+A release also **creates the GitHub Release** for its tag automatically: a separate `release` job
+(the only one holding `contents: write`) runs after the build job succeeds, with a body naming the
+published image tags, the digest and the rqlite version, plus GitHub's generated notes. It gets the
+"Latest" badge only when the image got the `latest` tag (`is_latest`); otherwise `--latest=false`.
+A re-run updates the existing Release instead of failing. If this job fails the run goes red, but the
+image is already published; re-run the failed job.
+
 The README is the one thing published outside a release:
 `.github/workflows/dockerhub-description.yml` syncs `README.md` to the Docker Hub description
 whenever it changes on `master` (or on a manual run from `master`), so a README fix doesn't wait for
