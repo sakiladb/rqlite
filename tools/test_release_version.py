@@ -118,6 +118,7 @@ cat policy.json
             "10.11.1\nARG RQLITE_VERSION=10.12.0",
             "10.11.1\nARG OTHER=1 RQLITE_VERSION=10.12.0",
             "10.11.1\nARG OTHER=1 " + "\\" + "\n  RQLITE_VERSION=10.12.0",
+            "10.11.1\nARG OTHER=1 " + "\\" + "\n\n  RQLITE_VERSION=10.12.0",
         ):
             with self.subTest(pinned=pinned):
                 self.assert_blocked(self.run_version("v10.11.0", pinned), "one canonical ARG")

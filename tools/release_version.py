@@ -19,7 +19,7 @@ VERSION = rf"{MINOR}\.{COMPONENT}"
 def dockerfile_version():
     dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
     # Join continued lines so every assignment in an ARG is checked.
-    dockerfile = re.sub(r"\\[ \t]*\n(?:[ \t]*#.*\n)*", "", dockerfile)
+    dockerfile = re.sub(r"\\[ \t]*\n(?:[ \t]*(?:#[^\n]*)?\n)*", "", dockerfile)
     instructions = re.findall(r"^[ \t]*(?i:ARG)[ \t]+(.+)$", dockerfile, re.MULTILINE)
     pins = []
     for instruction in instructions:
