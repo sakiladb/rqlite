@@ -35,9 +35,9 @@ cat policy.json
         )
         gh.chmod(0o755)
 
-    def run_version(self, tag, pinned, *, release=True, policy=json.dumps(POLICY)):
+    def run_version(self, tag, pinned, *, release=True, policy=json.dumps(POLICY), prefix=""):
         (self.root / "Dockerfile").write_text(
-            f"ARG RQLITE_VERSION={pinned}\nFROM rqlite/rqlite:${{RQLITE_VERSION}}\n",
+            f"{prefix}ARG RQLITE_VERSION={pinned}\nFROM rqlite/rqlite:${{RQLITE_VERSION}}\n",
             encoding="utf-8",
         )
         self.output.unlink(missing_ok=True)
@@ -119,10 +119,20 @@ cat policy.json
             "10.11.1\nARG OTHER=1 RQLITE_VERSION=10.12.0",
             "10.11.1\nARG OTHER=1 " + "\\" + "\n  RQLITE_VERSION=10.12.0",
             "10.11.1\nARG OTHER=1 " + "\\" + "\n\n  RQLITE_VERSION=10.12.0",
+            "10.11.1\n# A comment ending with " + "\\" + "\nARG RQLITE_VERSION=10.12.0",
         ):
             with self.subTest(pinned=pinned):
                 self.assert_blocked(self.run_version("v10.11.0", pinned), "one canonical ARG")
                 self.assertFalse((self.root / "gh-called").exists())
+
+    def test_duplicate_pin_using_the_dockerfile_escape_directive(self):
+        result = self.run_version(
+            "v10.11.0",
+            "10.11.1\nARG OTHER=1 `\n  RQLITE_VERSION=10.12.0",
+            prefix="# syntax=docker/dockerfile:1.6\n# escape=`\n",
+        )
+        self.assert_blocked(result, "one canonical ARG")
+        self.assertFalse((self.root / "gh-called").exists())
 
     def test_policy_read_failure(self):
         self.assert_blocked(self.run_version("v10.11.0", "10.11.1", policy=None), "non-zero exit")

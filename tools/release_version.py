@@ -16,19 +16,48 @@ MINOR = rf"{COMPONENT}\.{COMPONENT}"
 VERSION = rf"{MINOR}\.{COMPONENT}"
 
 
+def dockerfile_escape(lines):
+    escape = "\\"
+    seen = set()
+    # BuildKit stops reading parser directives at the first non-directive line.
+    for line in lines:
+        directive = re.fullmatch(r"#\s*(syntax|escape)\s*=\s*(\S.*?)\s*", line.lstrip(), re.I)
+        if not directive:
+            break
+        name, value = directive.groups()
+        name = name.lower()
+        if name in seen:
+            raise ValueError(f"duplicate Dockerfile {name} directive")
+        seen.add(name)
+        if name == "escape":
+            if value not in ("\\", "`"):
+                raise ValueError(f"invalid Dockerfile escape character {value!r}")
+            escape = value
+    return escape
+
+
 def dockerfile_version():
-    dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
-    # Join continued lines so every assignment in an ARG is checked.
-    dockerfile = re.sub(r"\\[ \t]*\n(?:[ \t]*(?:#[^\n]*)?\n)*", "", dockerfile)
-    instructions = re.findall(r"^[ \t]*(?i:ARG)[ \t]+(.+)$", dockerfile, re.MULTILINE)
+    lines = Path("Dockerfile").read_text(encoding="utf-8-sig").splitlines()
+    escape = dockerfile_escape(lines)
+    # BuildKit skips comment and blank lines, including within a continuation.
+    dockerfile = "\n".join(line for line in lines if line.strip() and not line.lstrip().startswith("#"))
+    token = re.escape(escape)
+    dockerfile = re.sub(rf"(?<!{token}){token}[ \t]*\n", "", dockerfile)
     pins = []
-    for instruction in instructions:
-        for argument in shlex.split(instruction):
+    for line in dockerfile.splitlines():
+        instruction = re.fullmatch(r"[ \t]*(?i:ARG)[ \t]+(.+)", line)
+        if not instruction:
+            break  # Only global ARG instructions can set the image in FROM.
+        arguments = shlex.shlex(instruction[1], posix=True)
+        arguments.whitespace_split = True
+        arguments.commenters = ""
+        arguments.escape = escape
+        for argument in arguments:
             name, _, value = argument.partition("=")
             if name == "RQLITE_VERSION":
                 pins.append(value)
     if len(pins) != 1 or not re.fullmatch(VERSION, pins[0]):
-        raise ValueError("Dockerfile must declare one canonical ARG RQLITE_VERSION=X.Y.Z")
+        raise ValueError("Dockerfile must declare one canonical ARG RQLITE_VERSION=X.Y.Z before FROM")
     return pins[0]
 
 
