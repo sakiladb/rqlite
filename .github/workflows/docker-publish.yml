@@ -38,17 +38,11 @@ env:
   IMAGE_NAME: ${{ github.repository }}
   # The single release predicate: true only for a *push* of a release tag.
   # Everything that publishes (registry login, image push, `latest`, signing,
-  # attestations, README sync) is gated on it. Requiring the push event matters:
+  # attestations, GitHub Releases) is gated on it. Requiring the push event matters:
   # workflow_dispatch can be run against a tag ref, which would otherwise
   # publish. Manual runs, branch pushes and PRs (incl. Dependabot/fork PRs with
   # no registry secrets) are always build-only.
   IS_RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-  # The newest rqlite major version: the single source of truth for which
-  # release gets the `latest` tag. Bump this when releasing a new newest major.
-  # A release reads this value from the default branch at run time, not from the
-  # tagged commit (see the "Determine release version" step). It does not select
-  # what gets built: that is `ARG RQLITE_VERSION` in the Dockerfile.
-  LATEST_MAJOR: "10"
 
 
 # Third-party actions are SHA-pinned (with version comment) to defend
@@ -79,50 +73,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Decide whether this run's image gets the `latest` tag. Only a release
-      # (IS_RELEASE) can: its major comes from the tag (v10.0.14 -> 10), so the
-      # git tag is the single source of truth for a release's version. Manual
-      # runs, branch pushes and PRs are build-only and never get `latest`.
-      #
-      # `latest` goes to a release only if its major equals LATEST_MAJOR *as
-      # currently set on the default branch*. Reading it from the tagged commit
-      # would let a re-run of an older release (whose workflow still names itself
-      # as newest) move `latest` backwards. Fails closed if it can't be read.
+      - name: Test release tag selection
+        if: ${{ env.IS_RELEASE != 'true' }}
+        run: python3 tools/test_release_version.py
+
+      # Every release gets its exact minor tag. The default branch policy selects
+      # the minor allowed to update each major alias and the global latest alias.
       - name: Determine release version
         id: ver
         env:
           REF_NAME: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          major=""
-          is_latest=false
-          if [ "$IS_RELEASE" = "true" ]; then
-            major="${REF_NAME#v}"   # v10.0.14 -> 10.0.14
-            major="${major%%.*}"    # 10.0.14  -> 10
-            case "$major" in
-              ''|*[!0-9]*) echo "::error::invalid rqlite major version: '$major' (from tag '$REF_NAME')"; exit 1 ;;
-            esac
-            current_latest="$(gh api "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/docker-publish.yml?ref=${DEFAULT_BRANCH}" \
-              -H "Accept: application/vnd.github.raw" \
-              | sed -n 's/^  LATEST_MAJOR: *"\([0-9][0-9]*\)".*$/\1/p')"
-            if [ -z "$current_latest" ]; then
-              echo "::error::could not read LATEST_MAJOR from ${DEFAULT_BRANCH}"
-              exit 1
-            fi
-            echo "Newest rqlite major per ${DEFAULT_BRANCH}: ${current_latest}"
-            if [ "$major" = "$current_latest" ]; then is_latest=true; fi
-          fi
-          # Upstream rqlite version, for the GitHub Release body only. Not
-          # validated here (the release job does), so it can't block a publish.
-          rqlite_version="$(sed -n 's/^ARG RQLITE_VERSION=//p' Dockerfile | head -n1)"
-          {
-            echo "major=${major}"
-            echo "is_latest=${is_latest}"
-            echo "rqlite_version=${rqlite_version}"
-          } >> "$GITHUB_OUTPUT"
-          echo "Release: ${IS_RELEASE}, rqlite major: ${major:-n/a}, latest: ${is_latest}"
+        run: python3 tools/release_version.py
 
       # Install the cosign tool (releases only)
       # https://github.com/sigstore/cosign-installer
@@ -171,13 +134,14 @@ jobs:
             ${{ env.REGISTRY_DOCKERHUB }}/${{ env.IMAGE_NAME }}
             ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}
           # Never auto-assign `latest`; emit it explicitly below only for the
-          # newest major. This keeps `latest` stable regardless of tag-push order.
+          # eligible minor of the designated newest major.
           flavor: |
             latest=false
           tags: |
             type=ref,event=branch
             type=ref,event=pr
-            type=semver,pattern={{major}}
+            type=raw,value=${{ steps.ver.outputs.minor_tag }},enable=${{ env.IS_RELEASE == 'true' }}
+            type=raw,value=${{ steps.ver.outputs.major_tag }},enable=${{ steps.ver.outputs.major_tag != '' }}
             type=raw,value=latest,enable=${{ steps.ver.outputs.is_latest == 'true' }}
       # Build and push Docker image with Buildx (push on releases only)
       # https://github.com/docker/build-push-action
@@ -186,6 +150,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
+          build-args: RQLITE_VERSION=${{ steps.ver.outputs.rqlite_version }}
           push: ${{ env.IS_RELEASE == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -289,32 +254,14 @@ jobs:
           done
           echo "All attestations verified (provenance + SBOM, store + referrer) on both registries."
 
-      # Sync this repo's README to the Docker Hub repository's full description
-      # on release (cosmetic; the image is already published above). The curated
-      # short description is left untouched (no short-description input).
-      # continue-on-error: a description-API failure (e.g. DOCKER_PASSWORD is a
-      # PAT lacking description-write scope) must never fail a release that has
-      # already pushed the image; check the first release's logs to confirm sync.
-      # README changes on master between releases are synced by
-      # dockerhub-description.yml.
-      - name: Sync README to Docker Hub description
-        if: ${{ env.IS_RELEASE == 'true' }}
-        continue-on-error: true
-        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa  # v5.0.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-          repository: ${{ github.repository }}
-
   # Create (or, on a re-run, update) the GitHub Release for the tag just
   # published. A separate job so that only it holds `contents: write`, and so
   # that a failure here turns the run red without stopping or undoing the image
   # publish (the build job has already finished). Runs only on a release, and
   # only after the build job succeeded.
   #
-  # The "Latest" badge follows the image's `latest` tag: is_latest from the
-  # "Determine release version" step. Every other release passes --latest=false,
-  # so a release of an older version can't take "Latest" from the newest.
+  # Set the "Latest" badge only if the build pushed the latest alias and the
+  # tag is still eligible under the current policy, including on job-only reruns.
   release:
     needs: build
     if: ${{ needs.build.outputs.is_release == 'true' }}
@@ -322,11 +269,26 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        if: ${{ needs.build.outputs.is_latest == 'true' }}
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Recheck eligibility for GitHub Latest
+        id: current
+        if: ${{ needs.build.outputs.is_latest == 'true' }}
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release_version.py
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          IS_LATEST: ${{ needs.build.outputs.is_latest }}
+          IS_LATEST: ${{ needs.build.outputs.is_latest == 'true' && steps.current.outputs.is_latest == 'true' }}
           DB_VERSION: ${{ needs.build.outputs.db_version }}
           TAGS: ${{ needs.build.outputs.tags }}
           DIGEST: ${{ needs.build.outputs.digest }}

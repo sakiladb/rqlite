@@ -184,11 +184,9 @@ Each rqlite major version is published as its own image tag. `latest` tracks the
 |--------|------------------|------------------|----------------------------------|------------------------------------------|
 | 10     | `v10.9.0`        | `amd64`, `arm64` | [`sakiladb/rqlite:10`](https://hub.docker.com/r/sakiladb/rqlite), [`:latest`](https://hub.docker.com/r/sakiladb/rqlite) | [`ghcr.io/sakiladb/rqlite:10`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), [`:latest`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite) |
 
-The image tag tracks the **rqlite major version**. **sakiladb Release** is the git tag the current
-image was built from (see [releases](https://github.com/sakiladb/rqlite/releases)); the version is
-`v{MAJOR}.{MINOR}.{PATCH}` with the **major** tracking rqlite (`ARG RQLITE_VERSION`, currently
-`10.9.0`) and the **minor**/**patch** tracking sakiladb's own revisions (so successive `v10.x.y`
-releases all surface as `:10`). Every version is published to both
+This table records the latest release verified on both registries. Release `v10.9.0`
+builds rqlite 10.9.0. **sakiladb Release** is the git tag used to build the images
+(see [releases](https://github.com/sakiladb/rqlite/releases)). The images are published to both
 [Docker Hub](https://hub.docker.com/r/sakiladb/rqlite) and
 [GitHub Container Registry](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), built for
 `amd64` + `arm64`, and signed with [cosign](https://github.com/sigstore/cosign). Each image also
@@ -259,9 +257,7 @@ docker compose -f cluster-compose.yml down -v
 
 ## Releasing a new version
 
-Maintainers: releases are tag-driven. Pushing a semver tag `vN.x.y` builds and publishes that rqlite
-major version; the version is derived from the tag, so there are no per-version branches. See
-[CLAUDE.md](./CLAUDE.md) for the full, repeatable procedure.
+Maintainers can follow the release and registry verification steps in [CLAUDE.md](./CLAUDE.md).
 
 ## Changelog
 

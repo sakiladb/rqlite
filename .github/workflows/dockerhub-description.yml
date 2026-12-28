@@ -1,9 +1,8 @@
 name: Docker Hub description
 
 # Sync README.md to the Docker Hub repository's full description whenever it
-# changes on master. The Docker workflow also syncs it, but only on a release
-# (and skips docs-only pushes), so without this a README fix would not reach
-# Docker Hub until the next release tag.
+# changes on master. Release tags can refer to maintenance branches or older
+# commits, so the default branch supplies the public description.
 #
 # Publishes only the description: no image is built, pushed or retagged.
 on:
@@ -34,12 +33,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Same action, pin and inputs as the release-time step in
-      # docker-publish.yml. The curated short description is left untouched (no
-      # short-description input). Unlike that step this one is not
-      # continue-on-error: the sync is this workflow's only job, so a failure
-      # (e.g. DOCKER_PASSWORD is a PAT lacking description-write scope) should
-      # show as a failed run.
+      # The curated short description is left untouched (no short-description input).
       - name: Sync README to Docker Hub description
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa  # v5.0.0
         with:

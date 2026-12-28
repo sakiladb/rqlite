@@ -1,0 +1,6 @@
+{
+  "latest_major": "10",
+  "alias_minors": {
+    "10": "10.11"
+  }
+}
