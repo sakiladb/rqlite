@@ -86,90 +86,60 @@ family convention (every variant declares a `HEALTHCHECK` using its engine's nat
 
 ## How releases work
 
-*(Shared across the family — see `sakiladb/postgres` `CLAUDE.md` for the full description.)* Releases
-are **tag-driven**: `.github/workflows/docker-publish.yml` builds on every push / PR / tag but
-publishes only on a release. There is **one release predicate, `IS_RELEASE`**: true only for a
-*push* of a `v*.*.*` tag (`github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')`).
-Every publishing step (registry login, image push, `latest`, cosign, attestations, README sync) is
-gated on it. Branch pushes, PRs, and manual `workflow_dispatch` runs are build-only smoke tests,
-**including a manual run against a tag ref**. The image is built
-multi-arch (`linux/amd64,linux/arm64`), pushed to **both Docker Hub and GHCR**
-(`ghcr.io/sakiladb/rqlite`), and cosign-signed.
+`.github/workflows/docker-publish.yml` uses one publish predicate, `IS_RELEASE`. Only a push
+of a release tag can publish. Branch pushes, PRs, and manual runs are build-only, including
+manual runs against a tag. A release builds for `linux/amd64` and `linux/arm64`, pushes to
+Docker Hub and GHCR, signs with cosign, and verifies provenance and SBOM attestations.
 
-| Docker tag | Points at | Moves |
-|------------|-----------|-------|
-| `:X.Y` (`:10.11`) | that rqlite minor release | only when it is re-released, such as for an rqlite patch |
-| `:X` (`:10`) | the newest published minor of that major | with each new minor |
-| `:latest` | the newest major's `:X` | with each new minor or major |
+| Docker tag | When the release updates it |
+|------------|-----------------------------|
+| `:X.Y` (e.g. `:10.11`) | Every release of that rqlite minor |
+| `:X` (e.g. `:10`) | The release's minor matches the policy entry for major `X` |
+| `:latest` | The release updates `:X` and the policy designates `X` as `latest_major` |
 
-`:X.Y` is for consumers who need a server that doesn't change under them, such as `sq`'s CI. rqlite
-changes behavior in minor releases: 10.10 stopped rewriting `random()` in writes, for example.
+The git tag is `vX.Y.Z`, with canonical numeric components. `X.Y` must match the
+`RQLITE_VERSION` build pin in the tagged commit's `Dockerfile`. `Z` is sakiladb's revision.
+For example, the planned tag `v10.11.0` builds rqlite 10.11.1.
 
-- **Version check.** A release fails before anything is built unless the git tag's `X.Y` is that of
-  `ARG RQLITE_VERSION` in the `Dockerfile`.
-- **`:X` never moves backwards.** A release gets it only if its `X.Y` is the one in the `Dockerfile`
-  on `master` at run time, or if `master` has moved to another major.
+Each release reads [the alias policy](.github/rqlite-release-policy.json) from `master`.
+`alias_minors` maps each supported major to the full minor version eligible to update its
+major alias. Keep entries for older majors that still receive maintenance. Advance the
+relevant entry when you want to move that alias, and update `latest_major` when promoting
+a new major. A release for another minor within a listed major publishes its exact tag.
+An unavailable, malformed, or inconsistent policy, including a missing entry for the
+release's major, stops the build before publication. Run `python3 tools/test_release_version.py`
+to exercise the policy and validation without contacting GitHub or either registry.
 
-A release also **creates the GitHub Release** for its tag automatically: a separate `release` job
-(the only one holding `contents: write`) runs after the build job succeeds, with a body naming the
-published image tags, the digest and the rqlite version, plus GitHub's generated notes. It gets the
-"Latest" badge only when the image got the `latest` tag (`is_latest`); otherwise `--latest=false`.
-A re-run updates the existing Release instead of failing. If this job fails the run goes red, but the
-image is already published; re-run the failed job.
+A successful build job creates or updates the GitHub Release with the published tags and
+digest. To set the Latest badge, the build must have pushed `:latest` and the release job
+must confirm eligibility from the current policy. This check also runs when retrying only
+a failed release job.
 
-The README is the one thing published outside a release:
-`.github/workflows/dockerhub-description.yml` syncs `README.md` to the Docker Hub description
-whenever it changes on `master` (or on a manual run from `master`), so a README fix doesn't wait for
-the next release. It publishes only the description, never an image.
+### Release sequence
 
-### The `latest` tag
+1. Bump the Dockerfile pin and `build.cachebust` label. To move an alias, update the policy
+   on `master` before pushing the release tag. For older-minor maintenance, branch from
+   current `master`, change the pin and cache-bust label on that branch, and tag its commit.
+   Keep the policy on `master` pointed at the minor that should own the major alias.
+2. Test the image locally, including sq's rqlite integration tests for a new minor. Use the
+   next unused sakiladb revision for the chosen minor. Push one release tag at a time and
+   wait for its run before starting another release or rerun. Different tags can run
+   concurrently, and each build selects its image aliases before it pushes.
+3. Wait for publication and verify that every expected tag resolves to the release digest
+   on both registries. Use `docker buildx imagetools inspect` for each registry and tag.
+   For the first 10.11 release, check `10.11`, `10`, and `latest` on Docker Hub and GHCR.
+4. Once verified, update the README availability table, minor-tag usage guidance, and
+   changelog in a follow-up. The separate `dockerhub-description.yml` workflow syncs the
+   README on `master` to Docker Hub. Release builds leave that description to this workflow.
 
-`latest` must always point at the **newest** major version. The workflow never auto-assigns it
-(`flavor: latest=false`); it emits `latest` **only when a release's major equals the `LATEST_MAJOR`
-env var as currently set on the default branch**, and the release also gets its `:X` tag. The
-**"Determine release version" step** takes the major from the tag (`v10.11.0` → `10`), fetches `LATEST_MAJOR` from `master` at run time
-(`gh api …/contents/.github/workflows/docker-publish.yml?ref=<default branch>`), sets an `is_latest`
-output that the metadata step keys on, and fails the release if the value can't be read.
+### Historical releases
 
-rqlite currently has a **single major (`10`)**, so `LATEST_MAJOR` is `10` and every release that gets
-`:10` also gets `latest`; the gate matters once a second major is published. Unlike
-`postgres`/`mysql`, the workflow has no version input and `LATEST_MAJOR` does **not** select what
-gets built: that is `ARG RQLITE_VERSION` in the `Dockerfile`. `LATEST_MAJOR` only decides `latest`.
-
-It deliberately does not trust the tagged commit's own copy of `LATEST_MAJOR`, which goes stale as
-soon as a newer major is released. So for any release whose tagged commit includes this workflow,
-**tag-push order and re-runs don't matter**: `latest` follows `master`, and republishing an older
-major can't steal it. Corollary: when releasing a new newest major, the `LATEST_MAJOR` bump must be
-**on `master` before** the new tag is pushed, or that release won't get `latest`.
-
-The protection lives in the workflow file, and a tag push or re-run always executes the workflow
-*as of the tagged commit*. So **release tags must point at a commit that includes this workflow**
-(normally `master` HEAD). A tag on an older commit runs that commit's old workflow (which
-auto-assigns `latest` to every release, and lets a manual run against a tag publish) and is not
-protected. An old minor can't be released from `master` HEAD, because its `Dockerfile` builds the
-newest: branch from `master`, set `RQLITE_VERSION` back, and tag that commit. It gets only its `:X.Y`.
-The same goes for re-running a release run from before this change.
-
-### Tagging
-
-The git tag is `v{RQLITE_MAJOR}.{RQLITE_MINOR}.{PATCH}`. Major and minor are those of the rqlite
-release (`ARG RQLITE_VERSION` in the `Dockerfile`, currently `10.11.1`). The patch is sakiladb's own
-revision, **not** rqlite's patch: `v10.11.0` has rqlite 10.11.1. (Before `v10.9.0`, the minor was
-sakiladb's own too: the `v10.0.x` releases all have rqlite 10.2.0.)
-
-To release a new rqlite version, bump `RQLITE_VERSION` and the `build.cachebust` label in the
-`Dockerfile`, and merge that. Then push the next unused patch of that minor (`git tag -l 'v10.11.*'`
-first) from `master` HEAD:
-
-```bash
-git tag v10.11.0 && git push origin v10.11.0   # publishes `10.11` + `10` + `latest`
-```
-
-Push release tags one at a time, and wait for each run to finish. The moving tags are decided at the
-start of a run and pushed at the end, so two runs that overlap could move them backwards.
-
-> **`sq`'s CI:** a new minor can break `sq`'s rqlite tests. Run them against a local build of the
-> image before you release it. `sq` lists the tags that it tests in its `.github/sakila-db.json`.
+A tag push or rerun executes the workflow from the tagged commit. Use a commit with this
+policy check for new tags, including maintenance releases. Some older workflows, including
+the one at `v10.9.0`, read the removed inline `LATEST_MAJOR` setting from `master` and will fail
+that lookup. Earlier workflows can still publish from their old rules, including updating
+aliases or the Docker Hub description. Avoid rerunning historical publish jobs and use a
+fresh tag on a maintenance commit with the current workflow.
 
 > **First GHCR publish:** GHCR was added to the workflow on top of `v10.0.7` (which had shipped to
 > Docker Hub only). The `ghcr.io/sakiladb/rqlite` package is created by the first tag build that runs

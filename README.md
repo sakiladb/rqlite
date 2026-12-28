@@ -177,18 +177,16 @@ traits differ:
 
 ## Available versions
 
-Each rqlite minor version is published as its own image tag, from 10.11 onwards. `10` tracks the
-newest rqlite 10 version, and `latest` the newest version of all (currently 10.11). Use the minor tag
-if you need a server that doesn't change, such as in CI.
+Each rqlite major version is published as its own image tag. `latest` tracks the newest version
+(currently 10).
 
 | rqlite | sakiladb Release | Architecture     | Docker Hub                       | GitHub Container Registry                |
 |--------|------------------|------------------|----------------------------------|------------------------------------------|
-| 10.11  | `v10.11.0`       | `amd64`, `arm64` | [`sakiladb/rqlite:10.11`](https://hub.docker.com/r/sakiladb/rqlite), [`:10`](https://hub.docker.com/r/sakiladb/rqlite), [`:latest`](https://hub.docker.com/r/sakiladb/rqlite) | [`ghcr.io/sakiladb/rqlite:10.11`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), [`:10`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), [`:latest`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite) |
+| 10     | `v10.9.0`        | `amd64`, `arm64` | [`sakiladb/rqlite:10`](https://hub.docker.com/r/sakiladb/rqlite), [`:latest`](https://hub.docker.com/r/sakiladb/rqlite) | [`ghcr.io/sakiladb/rqlite:10`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), [`:latest`](https://github.com/sakiladb/rqlite/pkgs/container/rqlite) |
 
-**sakiladb Release** is the git tag the current image was built from (see
-[releases](https://github.com/sakiladb/rqlite/releases)); the version is `v{MAJOR}.{MINOR}.{PATCH}`
-with the **major** and **minor** tracking rqlite (`ARG RQLITE_VERSION`, currently `10.11.1`) and the
-**patch** tracking sakiladb's own revisions. Every version is published to both
+The published images in the table run rqlite 10.9.0. **sakiladb Release** is the git tag
+used to build the images (see [releases](https://github.com/sakiladb/rqlite/releases)). The
+images are published to both
 [Docker Hub](https://hub.docker.com/r/sakiladb/rqlite) and
 [GitHub Container Registry](https://github.com/sakiladb/rqlite/pkgs/container/rqlite), built for
 `amd64` + `arm64`, and signed with [cosign](https://github.com/sigstore/cosign). Each image also
@@ -259,18 +257,9 @@ docker compose -f cluster-compose.yml down -v
 
 ## Releasing a new version
 
-Maintainers: releases are tag-driven. Pushing a semver tag `vX.Y.z` publishes rqlite `X.Y`, the
-version that the `Dockerfile` builds; there are no per-version branches. See
-[CLAUDE.md](./CLAUDE.md) for the full, repeatable procedure.
+Maintainers can follow the release and registry verification steps in [CLAUDE.md](./CLAUDE.md).
 
 ## Changelog
-
-### 2026-12-28
-
-- **rqlite 10.11.1, and a tag for each rqlite minor version** (`v10.11.0`): the image is published as
-  `10.11` as well as `10` and `latest`. The dataset and schema are unchanged. Since 10.10, rqlite no
-  longer rewrites `random()` in writes, so SQLite now rejects some unusual SQL that rqlite's own
-  parser accepted, such as a statement that starts with a no-break space.
 
 ### 2026-11-28
 
