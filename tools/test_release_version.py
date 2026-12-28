@@ -117,6 +117,8 @@ cat policy.json
             "10.11.1 RQLITE_VERSION=10.12.0",
             "10.11.1\nARG RQLITE_VERSION=10.12.0",
             "10.11.1\nARG OTHER=1 RQLITE_VERSION=10.12.0",
+            "10.11.1\nARG OTHER=1\u00a0RQLITE_VERSION=10.12.0",
+            "10.11.1\n\u00a0ARG\vRQLITE_VERSION=10.12.0",
             "10.11.1\nARG OTHER=1 " + "\\" + "\n  RQLITE_VERSION=10.12.0",
             "10.11.1\nARG OTHER=1 " + "\\" + "\n\n  RQLITE_VERSION=10.12.0",
             "10.11.1\n# A comment ending with " + "\\" + "\nARG RQLITE_VERSION=10.12.0",

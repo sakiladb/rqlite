@@ -37,21 +37,23 @@ def dockerfile_escape(lines):
 
 
 def dockerfile_version():
-    lines = Path("Dockerfile").read_text(encoding="utf-8-sig").splitlines()
+    lines = Path("Dockerfile").read_text(encoding="utf-8-sig").split("\n")
     escape = dockerfile_escape(lines)
     # BuildKit skips comment and blank lines, including within a continuation.
     dockerfile = "\n".join(line for line in lines if line.strip() and not line.lstrip().startswith("#"))
     token = re.escape(escape)
     dockerfile = re.sub(rf"(?<!{token}){token}[ \t]*\n", "", dockerfile)
     pins = []
-    for line in dockerfile.splitlines():
-        instruction = re.fullmatch(r"[ \t]*(?i:ARG)[ \t]+(.+)", line)
+    for line in dockerfile.split("\n"):
+        instruction = re.fullmatch(r"(?i:ARG)[ \t\v\f\r]+(.+)", line.lstrip())
         if not instruction:
             break  # Only global ARG instructions can set the image in FROM.
         arguments = shlex.shlex(instruction[1], posix=True)
         arguments.whitespace_split = True
         arguments.commenters = ""
         arguments.escape = escape
+        # BuildKit also recognizes Unicode whitespace between assignments.
+        arguments.whitespace = "".join({char for char in instruction[1] if char.isspace()})
         for argument in arguments:
             name, _, value = argument.partition("=")
             if name == "RQLITE_VERSION":
