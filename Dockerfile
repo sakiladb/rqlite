@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.6
 
-ARG RQLITE_VERSION=10.9.0
+ARG RQLITE_VERSION=10.11.1
 
 # ---- Builder stage: boot rqlite, seed via /boot, cleanly shut down ----
 #
@@ -17,7 +17,7 @@ FROM --platform=$BUILDPLATFORM rqlite/rqlite:${RQLITE_VERSION} AS builder
 # Cache-bust marker. Bumping this string forces every downstream layer
 # to rebuild even when BuildKit's per-instruction hashing matches an
 # older cache entry (which happened to v10.0.1 — see commit history).
-LABEL build.cachebust="v10.9.0-2026-12-09"
+LABEL build.cachebust="v10.11.1-2026-12-28"
 
 USER root
 RUN apk add --no-cache curl

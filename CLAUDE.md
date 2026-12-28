@@ -92,9 +92,23 @@ publishes only on a release. There is **one release predicate, `IS_RELEASE`**: t
 *push* of a `v*.*.*` tag (`github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')`).
 Every publishing step (registry login, image push, `latest`, cosign, attestations, README sync) is
 gated on it. Branch pushes, PRs, and manual `workflow_dispatch` runs are build-only smoke tests,
-**including a manual run against a tag ref**. The Docker tag is the major
-(`type=semver,pattern={{major}}` → `10`), built multi-arch (`linux/amd64,linux/arm64`), pushed to
-**both Docker Hub and GHCR** (`ghcr.io/sakiladb/rqlite`), and cosign-signed.
+**including a manual run against a tag ref**. The image is built
+multi-arch (`linux/amd64,linux/arm64`), pushed to **both Docker Hub and GHCR**
+(`ghcr.io/sakiladb/rqlite`), and cosign-signed.
+
+| Docker tag | Points at | Moves |
+|------------|-----------|-------|
+| `:X.Y` (`:10.11`) | that rqlite minor release | only when it is re-released, such as for an rqlite patch |
+| `:X` (`:10`) | the newest published minor of that major | with each new minor |
+| `:latest` | the newest major's `:X` | with each new minor or major |
+
+`:X.Y` is for consumers who need a server that doesn't change under them, such as `sq`'s CI. rqlite
+changes behavior in minor releases: 10.10 stopped rewriting `random()` in writes, for example.
+
+- **Version check.** A release fails before anything is built unless the git tag's `X.Y` is that of
+  `ARG RQLITE_VERSION` in the `Dockerfile`.
+- **`:X` never moves backwards.** A release gets it only if its `X.Y` is the one in the `Dockerfile`
+  on `master` at run time, or if `master` has moved to another major.
 
 A release also **creates the GitHub Release** for its tag automatically: a separate `release` job
 (the only one holding `contents: write`) runs after the build job succeeds, with a body naming the
@@ -112,15 +126,15 @@ the next release. It publishes only the description, never an image.
 
 `latest` must always point at the **newest** major version. The workflow never auto-assigns it
 (`flavor: latest=false`); it emits `latest` **only when a release's major equals the `LATEST_MAJOR`
-env var as currently set on the default branch**. The **"Determine release version" step** takes the
-major from the tag (`v10.0.14` → `10`), fetches `LATEST_MAJOR` from `master` at run time
+env var as currently set on the default branch**, and the release also gets its `:X` tag. The
+**"Determine release version" step** takes the major from the tag (`v10.11.0` → `10`), fetches `LATEST_MAJOR` from `master` at run time
 (`gh api …/contents/.github/workflows/docker-publish.yml?ref=<default branch>`), sets an `is_latest`
 output that the metadata step keys on, and fails the release if the value can't be read.
 
-rqlite currently has a **single major (`10`)**, so `LATEST_MAJOR` is `10` and every release gets
-`latest`; the gate matters once a second major is published. Unlike `postgres`/`mysql`, the workflow
-has no version input and `LATEST_MAJOR` does **not** select what gets built: that is
-`ARG RQLITE_VERSION` in the `Dockerfile`. `LATEST_MAJOR` only decides `latest`.
+rqlite currently has a **single major (`10`)**, so `LATEST_MAJOR` is `10` and every release that gets
+`:10` also gets `latest`; the gate matters once a second major is published. Unlike
+`postgres`/`mysql`, the workflow has no version input and `LATEST_MAJOR` does **not** select what
+gets built: that is `ARG RQLITE_VERSION` in the `Dockerfile`. `LATEST_MAJOR` only decides `latest`.
 
 It deliberately does not trust the tagged commit's own copy of `LATEST_MAJOR`, which goes stale as
 soon as a newer major is released. So for any release whose tagged commit includes this workflow,
@@ -132,19 +146,30 @@ The protection lives in the workflow file, and a tag push or re-run always execu
 *as of the tagged commit*. So **release tags must point at a commit that includes this workflow**
 (normally `master` HEAD). A tag on an older commit runs that commit's old workflow (which
 auto-assigns `latest` to every release, and lets a manual run against a tag publish) and is not
-protected. To republish an old version, tag from `master`, never from the old release's commit.
+protected. An old minor can't be released from `master` HEAD, because its `Dockerfile` builds the
+newest: branch from `master`, set `RQLITE_VERSION` back, and tag that commit. It gets only its `:X.Y`.
 The same goes for re-running a release run from before this change.
 
 ### Tagging
 
-The git tag is `v{RQLITE_MAJOR}.{MINOR}.{PATCH}` — the major tracks rqlite's upstream major
-(`ARG RQLITE_VERSION` in the `Dockerfile`, currently `10.9.0`); the minor/patch track sakiladb's own
-revisions (in practice only the patch moves). To republish, bump to the next unused patch
-(`git tag -l 'v10.*'` first) and push the tag from `master` HEAD:
+The git tag is `v{RQLITE_MAJOR}.{RQLITE_MINOR}.{PATCH}`. Major and minor are those of the rqlite
+release (`ARG RQLITE_VERSION` in the `Dockerfile`, currently `10.11.1`). The patch is sakiladb's own
+revision, **not** rqlite's patch: `v10.11.0` has rqlite 10.11.1. (Before `v10.9.0`, the minor was
+sakiladb's own too: the `v10.0.x` releases all have rqlite 10.2.0.)
+
+To release a new rqlite version, bump `RQLITE_VERSION` and the `build.cachebust` label in the
+`Dockerfile`, and merge that. Then push the next unused patch of that minor (`git tag -l 'v10.11.*'`
+first) from `master` HEAD:
 
 ```bash
-git tag v10.0.7 && git push origin v10.0.7   # builds & publishes `10` + `latest`
+git tag v10.11.0 && git push origin v10.11.0   # publishes `10.11` + `10` + `latest`
 ```
+
+Push release tags one at a time, and wait for each run to finish. The moving tags are decided at the
+start of a run and pushed at the end, so two runs that overlap could move them backwards.
+
+> **`sq`'s CI:** a new minor can break `sq`'s rqlite tests. Run them against a local build of the
+> image before you release it. `sq` lists the tags that it tests in its `.github/sakila-db.json`.
 
 > **First GHCR publish:** GHCR was added to the workflow on top of `v10.0.7` (which had shipped to
 > Docker Hub only). The `ghcr.io/sakiladb/rqlite` package is created by the first tag build that runs
@@ -157,5 +182,6 @@ git tag v10.0.7 && git push origin v10.0.7   # builds & publishes `10` + `latest
 - **Credentials:** database / user / password = `sakila` / `sakila` / `p_ssW0rd` (in `auth.json`).
 - **Ports:** `4001` (HTTP API), `4002` (Raft). Run with `--add-host rqlite1:127.0.0.1` so the baked
   advertise hostname resolves.
-- **Tags:** Docker tag is the major (`10`); `latest` tracks it. Git tags are `v10.0.x`.
+- **Tags:** Docker tags are the rqlite minor (`10.11`) and major (`10`); `latest` tracks the newest
+  major. Git tags are `v10.11.x`, where `x` is sakiladb's own revision.
 - **No AI attribution** in commits, tags, PRs, or any other content.

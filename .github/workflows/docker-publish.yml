@@ -47,7 +47,8 @@ env:
   # release gets the `latest` tag. Bump this when releasing a new newest major.
   # A release reads this value from the default branch at run time, not from the
   # tagged commit (see the "Determine release version" step). It does not select
-  # what gets built: that is `ARG RQLITE_VERSION` in the Dockerfile.
+  # what gets built: that is `ARG RQLITE_VERSION` in the Dockerfile, which also
+  # decides the `10.11` and `10` tags.
   LATEST_MAJOR: "10"
 
 
@@ -79,15 +80,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Decide whether this run's image gets the `latest` tag. Only a release
-      # (IS_RELEASE) can: its major comes from the tag (v10.0.14 -> 10), so the
-      # git tag is the single source of truth for a release's version. Manual
-      # runs, branch pushes and PRs are build-only and never get `latest`.
+      # Decide which moving tags this run's image gets. Only a release
+      # (IS_RELEASE) gets any. Manual runs, branch pushes and PRs are build-only.
+      #
+      # A release always publishes its exact tag, major.minor (v10.11.0 ->
+      # 10.11). That must match RQLITE_VERSION in the Dockerfile, or the release
+      # fails before anything is built, so a tag can't disagree with the server
+      # inside.
+      #
+      # The major tag (`10`) goes to a release only if its minor is the one that
+      # the default branch's Dockerfile builds. So a re-run of an older release
+      # can't move `10` backwards. If the default branch is on another major,
+      # the release gets its major tag.
       #
       # `latest` goes to a release only if its major equals LATEST_MAJOR *as
       # currently set on the default branch*. Reading it from the tagged commit
       # would let a re-run of an older release (whose workflow still names itself
-      # as newest) move `latest` backwards. Fails closed if it can't be read.
+      # as newest) move `latest` backwards. It also needs the major tag. Fails
+      # closed if either file can't be read.
       - name: Determine release version
         id: ver
         env:
@@ -96,33 +106,59 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Prints a file as it is on the default branch.
+          default_branch_file() {
+            gh api "repos/${GITHUB_REPOSITORY}/contents/$1?ref=${DEFAULT_BRANCH}" \
+              -H "Accept: application/vnd.github.raw"
+          }
+          # Reads a Dockerfile, and prints the rqlite version that it builds.
+          dockerfile_version() {
+            sed -n 's/^ARG RQLITE_VERSION=\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p'
+          }
+
+          rqlite_version="$(dockerfile_version < Dockerfile)"
+          if [ -z "$rqlite_version" ]; then
+            echo "::error::could not read RQLITE_VERSION from the Dockerfile"
+            exit 1
+          fi
+
           major=""
+          is_newest_minor=false
           is_latest=false
           if [ "$IS_RELEASE" = "true" ]; then
-            major="${REF_NAME#v}"   # v10.0.14 -> 10.0.14
-            major="${major%%.*}"    # 10.0.14  -> 10
-            case "$major" in
-              ''|*[!0-9]*) echo "::error::invalid rqlite major version: '$major' (from tag '$REF_NAME')"; exit 1 ;;
-            esac
-            current_latest="$(gh api "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/docker-publish.yml?ref=${DEFAULT_BRANCH}" \
-              -H "Accept: application/vnd.github.raw" \
+            version="${REF_NAME#v}"   # v10.11.0 -> 10.11.0
+            version="${version%.*}"   # 10.11.0  -> 10.11
+            major="${version%%.*}"    # 10.11    -> 10
+            if [ "$version" != "${rqlite_version%.*}" ]; then
+              echo "::error::tag '$REF_NAME' is for rqlite ${version}, but the Dockerfile builds ${rqlite_version}"
+              exit 1
+            fi
+
+            current_version="$(default_branch_file Dockerfile | dockerfile_version)"
+            if [ -z "$current_version" ]; then
+              echo "::error::could not read RQLITE_VERSION from ${DEFAULT_BRANCH}"
+              exit 1
+            fi
+            echo "rqlite version per ${DEFAULT_BRANCH}: ${current_version}"
+            if [ "$version" = "${current_version%.*}" ] || [ "$major" != "${current_version%%.*}" ]; then
+              is_newest_minor=true
+            fi
+
+            current_latest="$(default_branch_file .github/workflows/docker-publish.yml \
               | sed -n 's/^  LATEST_MAJOR: *"\([0-9][0-9]*\)".*$/\1/p')"
             if [ -z "$current_latest" ]; then
               echo "::error::could not read LATEST_MAJOR from ${DEFAULT_BRANCH}"
               exit 1
             fi
             echo "Newest rqlite major per ${DEFAULT_BRANCH}: ${current_latest}"
-            if [ "$major" = "$current_latest" ]; then is_latest=true; fi
+            if [ "$major" = "$current_latest" ]; then is_latest="$is_newest_minor"; fi
           fi
-          # Upstream rqlite version, for the GitHub Release body only. Not
-          # validated here (the release job does), so it can't block a publish.
-          rqlite_version="$(sed -n 's/^ARG RQLITE_VERSION=//p' Dockerfile | head -n1)"
           {
-            echo "major=${major}"
+            echo "is_newest_minor=${is_newest_minor}"
             echo "is_latest=${is_latest}"
             echo "rqlite_version=${rqlite_version}"
           } >> "$GITHUB_OUTPUT"
-          echo "Release: ${IS_RELEASE}, rqlite major: ${major:-n/a}, latest: ${is_latest}"
+          echo "Release: ${IS_RELEASE}, rqlite: ${rqlite_version}, major tag: ${is_newest_minor}, latest: ${is_latest}"
 
       # Install the cosign tool (releases only)
       # https://github.com/sigstore/cosign-installer
@@ -177,7 +213,9 @@ jobs:
           tags: |
             type=ref,event=branch
             type=ref,event=pr
-            type=semver,pattern={{major}}
+            # The exact tag (v10.11.0 -> 10.11), then the moving ones.
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ steps.ver.outputs.is_newest_minor == 'true' }}
             type=raw,value=latest,enable=${{ steps.ver.outputs.is_latest == 'true' }}
       # Build and push Docker image with Buildx (push on releases only)
       # https://github.com/docker/build-push-action
