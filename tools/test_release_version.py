@@ -112,7 +112,13 @@ cat policy.json
         self.assertFalse((self.root / "gh-called").exists())
 
     def test_dockerfile_pin_must_be_unambiguous(self):
-        for pinned in ("10.11.x", "10.11.1\nARG RQLITE_VERSION=10.12.0"):
+        for pinned in (
+            "10.11.x",
+            "10.11.1 RQLITE_VERSION=10.12.0",
+            "10.11.1\nARG RQLITE_VERSION=10.12.0",
+            "10.11.1\nARG OTHER=1 RQLITE_VERSION=10.12.0",
+            "10.11.1\nARG OTHER=1 " + "\\" + "\n  RQLITE_VERSION=10.12.0",
+        ):
             with self.subTest(pinned=pinned):
                 self.assert_blocked(self.run_version("v10.11.0", pinned), "one canonical ARG")
                 self.assertFalse((self.root / "gh-called").exists())

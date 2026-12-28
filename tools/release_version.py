@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 from urllib.parse import urlencode
@@ -16,14 +17,19 @@ VERSION = rf"{MINOR}\.{COMPONENT}"
 
 
 def dockerfile_version():
-    pins = re.findall(
-        r"^[ \t]*(?i:ARG)[ \t]+RQLITE_VERSION(?=[ \t=]|$)(.*)$",
-        Path("Dockerfile").read_text(encoding="utf-8"),
-        re.MULTILINE,
-    )
-    if len(pins) != 1 or not re.fullmatch(rf"={VERSION}", pins[0].strip()):
+    dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+    # Join continued lines so every assignment in an ARG is checked.
+    dockerfile = re.sub(r"\\[ \t]*\n(?:[ \t]*#.*\n)*", "", dockerfile)
+    instructions = re.findall(r"^[ \t]*(?i:ARG)[ \t]+(.+)$", dockerfile, re.MULTILINE)
+    pins = []
+    for instruction in instructions:
+        for argument in shlex.split(instruction):
+            name, _, value = argument.partition("=")
+            if name == "RQLITE_VERSION":
+                pins.append(value)
+    if len(pins) != 1 or not re.fullmatch(VERSION, pins[0]):
         raise ValueError("Dockerfile must declare one canonical ARG RQLITE_VERSION=X.Y.Z")
-    return pins[0].strip()[1:]
+    return pins[0]
 
 
 def unique_keys(pairs):
